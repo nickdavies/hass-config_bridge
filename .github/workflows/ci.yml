@@ -33,13 +33,22 @@ jobs:
       - run: python -m pytest tests/ -v -c tests/pytest.ini
 
   # Where the coupling to Home Assistant internals is tested: the HTTP store,
-  # MQTT's entry version, the network and energy stores, the registries. This is the job
+  # MQTT's entry version, the network and energy stores, the registries, and
+  # Donetick's entry and flows. This is the job
   # that fails when Home Assistant's side of one of them isn't what its Kind
   # was written against.
   integration:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      # The Donetick integration, at the commit hass-configs pins: the
+      # `donetick` Kind reads its entry version from Donetick's config flow,
+      # and its tests run that flow. Move it whenever hass-configs' does.
+      - uses: actions/checkout@v4
+        with:
+          repository: donetick/donetick-hass-integration
+          ref: 60c0a9d697aee4e31aa54ce1351d793327bd5925
+          path: donetick-hass-integration
       - uses: actions/setup-python@v5
         with:
           python-version: "3.14"

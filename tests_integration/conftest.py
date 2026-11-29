@@ -24,11 +24,19 @@ DOMAIN = "config_bridge"
 
 REPO_ROOT = pathlib.Path(__file__).parent.parent
 
+DONETICK_ROOT = REPO_ROOT / "donetick-hass-integration"
+"""A checkout of the Donetick integration, at the commit CI pins.
+
+The `donetick` Kind reads its entry version from Donetick's own config flow,
+and its tests run that flow, so they need the real integration installed
+next to this one.
+"""
+
 SetupBridge = Callable[[dict[str, Any]], Awaitable[None]]
 
 
-def _ensure_custom_components_path() -> None:
-    """Put this project's custom_components on the namespace path.
+def _ensure_custom_components_path(root: pathlib.Path) -> None:
+    """Put `root`'s custom_components on the namespace path.
 
     pytest-homeassistant points the `custom_components` namespace package at
     its own testing_config directory, so without this the component under test
@@ -36,14 +44,24 @@ def _ensure_custom_components_path() -> None:
     """
     import custom_components
 
-    path = str(REPO_ROOT / "custom_components")
+    path = str(root / "custom_components")
     if path in custom_components.__path__:
         return
     if isinstance(custom_components.__path__, list):
         custom_components.__path__.insert(0, path)
     else:
         # A namespace package, whose path follows sys.path.
-        sys.path.insert(0, str(REPO_ROOT))
+        sys.path.insert(0, str(root))
+
+
+def ensure_donetick_installed() -> None:
+    """Make the Donetick integration loadable, or fail saying how to get it."""
+    if not (DONETICK_ROOT / "custom_components" / "donetick").is_dir():
+        pytest.fail(
+            f"The Donetick integration isn't checked out at {DONETICK_ROOT}; "
+            "clone it at the commit .github/workflows/ci.yml pins."
+        )
+    _ensure_custom_components_path(DONETICK_ROOT)
 
 
 @pytest.fixture
@@ -52,7 +70,7 @@ def setup_bridge(hass: HomeAssistant) -> SetupBridge:
 
     async def setup(conf: dict[str, Any]) -> None:
         hass.data.pop(DATA_CUSTOM_COMPONENTS, None)
-        _ensure_custom_components_path()
+        _ensure_custom_components_path(REPO_ROOT)
         assert await async_setup_component(hass, DOMAIN, {DOMAIN: conf}), "setup failed"
         await hass.async_block_till_done()
 
