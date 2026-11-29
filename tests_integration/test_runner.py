@@ -13,7 +13,13 @@ from homeassistant.setup import async_setup_component
 
 from custom_components.config_bridge.object_types.http.kind import HttpKind
 
-from .conftest import DOMAIN, SetupBridge, _ensure_custom_components_path, report
+from .conftest import (
+    DOMAIN,
+    REPO_ROOT,
+    SetupBridge,
+    _ensure_custom_components_path,
+    report,
+)
 
 AREAS = {"mode": "owned", "items": {"kitchen": {"name": "Kitchen"}}}
 HTTP = {"use_x_forwarded_for": True, "trusted_proxies": ["10.244.0.0/16"]}
@@ -95,7 +101,7 @@ async def test_bad_yaml_fails_setup_so_check_config_catches_it(
     hass: HomeAssistant,
 ) -> None:
     hass.data.pop(DATA_CUSTOM_COMPONENTS, None)
-    _ensure_custom_components_path()
+    _ensure_custom_components_path(REPO_ROOT)
 
     assert not await async_setup_component(
         hass, DOMAIN, {DOMAIN: {"http": {"trusted_proxies": ["10.244.0.1/16"]}}}
@@ -116,6 +122,7 @@ async def test_export_returns_every_object_type_in_yaml_shape(
         "http",
         "mqtt",
         "influxdb",
+        "donetick",
         "network",
         "areas",
         "devices",
@@ -128,5 +135,6 @@ async def test_export_returns_every_object_type_in_yaml_shape(
     }
     assert exported["mqtt"] == {}
     assert exported["influxdb"] == {}
+    assert exported["donetick"] == {}
     assert exported["http"] == {}
     assert exported["network"]["adapters"] == []

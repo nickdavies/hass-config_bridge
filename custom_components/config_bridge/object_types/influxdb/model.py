@@ -27,26 +27,12 @@ from urllib.parse import urlsplit
 import probatio
 
 from ...lib.diff import REDACTED
-from ...lib.validators import string
+from ...lib.validators import http_url, string
 
 # --- the YAML ----------------------------------------------------------------
 
 V2_ONLY: Final = ("token", "organization", "bucket")
 V1_ONLY: Final = ("database", "username", "password")
-
-
-def _url(value: Any) -> str:
-    """The 2.x flow stores the URL as typed, so it is checked but not normalised."""
-    text = string(value)
-    if not text.startswith(("http://", "https://")):
-        raise probatio.Invalid("url starts with http:// or https://")
-    try:
-        if not urlsplit(text).hostname:
-            raise probatio.Invalid("url has no host")
-        urlsplit(text).port  # noqa: B018 - raises on a bad port
-    except ValueError as err:
-        raise probatio.Invalid(f"url is not valid: {err}") from err
-    return text
 
 
 def _one_api(conf: dict[str, Any]) -> dict[str, Any]:
@@ -74,7 +60,7 @@ def _one_api(conf: dict[str, Any]) -> dict[str, Any]:
 SCHEMA: Final = probatio.All(
     probatio.Schema(
         {
-            probatio.Required("url"): _url,
+            probatio.Required("url"): http_url,
             probatio.Optional("token"): string,
             probatio.Optional("organization"): string,
             probatio.Optional("bucket"): string,

@@ -24,6 +24,12 @@ HOMELAB = {
         "organization": "0123456789abcdef",
         "bucket": "homeassistant",
     },
+    "donetick": {
+        "url": "http://donetick.productivity.svc.cluster.local:2021",
+        "token": "secret",
+        "map_completion_user": True,
+        "user_mapping": {"nick": 1, "britta": 3},
+    },
     "network": {"adapters": ["eth0", "192.168.20.0/24"]},
     "areas": {
         "mode": "exclusive",
@@ -58,6 +64,7 @@ def test_every_object_type_is_registered() -> None:
         "http",
         "mqtt",
         "influxdb",
+        "donetick",
         "network",
         "areas",
         "devices",

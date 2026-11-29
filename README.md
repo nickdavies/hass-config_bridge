@@ -6,7 +6,8 @@ somewhere else.
 Home Assistant keeps some settings only in config entries, private
 `.storage` files and registries, where they are set from the UI and are not
 reviewable, reproducible or in git: MQTT's broker connection, InfluxDB's
-connection, the HTTP server's settings, the network adapters discovery
+connection, Donetick's connection and lists, the HTTP server's settings, the
+network adapters discovery
 listens on, areas, the energy dashboard's meters, and
 what a person can change about a device or an entity (its name, area, labels,
 whether it is disabled, and for an entity its id, icon, aliases and whether
@@ -32,6 +33,9 @@ config_bridge:
     database: homeassistant
     username: homeassistant
     password: !secret influxdb_password
+  donetick:
+    url: http://donetick.productivity.svc.cluster.local:2021
+    token: !secret donetick_token
   network:
     adapters:
       - eth0
@@ -234,6 +238,64 @@ two cases:
   InfluxDB's requirements first, as loading InfluxDB would.
 - **The live entry has settings the bridge doesn't know:** replacing the entry
   would delete them.
+
+### `donetick`
+
+The [Donetick](https://github.com/donetick/donetick-hass-integration) entry: the
+server connection, which todo lists it makes, and who gets credit for a
+completion. Donetick is a custom integration, and it keeps all of this in its
+entry's `data`, its options dialogs included.
+
+| setting | default |
+|---|---|
+| `url` | required, e.g. `http://donetick:2021` |
+| `token` | required; a Donetick API token |
+| `show_due_in` | `7`; days ahead a task shows up, `0` for no limit |
+| `show_no_due_date` | `true`; show tasks with no due date |
+| `create_unified_list` | `true`; one list of every task |
+| `create_project_lists` | `false`; a list per project |
+| `create_assignee_lists` | `false`; a list per circle member |
+| `refresh_interval` | `900`; seconds between polls |
+| `map_completion_user` | `false`; credit a completion to the Donetick user mapped to the HA user who made it |
+| `user_mapping` | none; HA username to Donetick user id |
+| `unmapped_user` | `existing` (credit the assignee) or `require_mapping` (refuse the completion); only with `map_completion_user: true` |
+
+The defaults are Donetick's own, and the bridge writes the same shape
+Donetick's own dialogs store.
+
+```yaml
+donetick:
+  url: http://donetick.productivity.svc.cluster.local:2021
+  token: !secret donetick_token
+  map_completion_user: true
+  user_mapping:
+    nick: 1
+    britta: 3
+```
+
+`user_mapping` is keyed by the username a person logs in with, not by HA user
+id as Donetick stores it: user ids are random, so they would differ on every
+install. The bridge looks each username up at boot and reports one that isn't
+exactly one active person. A mapping without `map_completion_user` still
+counts: Donetick uses it for `completed_by_ha_user` and its card editor.
+`map_completion_user` without a mapping is refused, since every completion
+would fall through to `unmapped_user`.
+
+Donetick allows more than one entry, but gives none a unique id. The bridge
+manages exactly one: an existing entry made in the UI is adopted and updated
+in place, and an entry is created only if none exists. Updating in place
+matters here, because Donetick's entity unique ids include the entry id: a
+new entry would re-create every todo list and sensor under new entity ids. A
+loaded entry reloads itself when it changes, so a change applies on the same
+boot. The bridge refuses to write in four cases:
+
+- **There's more than one Donetick entry:** nothing says which to adopt.
+- **Donetick's config entry version isn't 1.1:** the version this was written
+  against, read from Donetick's config flow.
+- **The live entry has settings the bridge doesn't know:** replacing the entry
+  would delete them.
+- **A username in `user_mapping` doesn't resolve:** no user logs in with it,
+  that user is deactivated, or two usernames are the same user.
 
 ### `network`
 
@@ -564,6 +626,7 @@ Kind whose Home Assistant imports fail stops only its own object type.
 | `http` | `components.http.config`: the store, storage version 3.1; `util.ssl.SSLProfile`, the profiles `ssl_profile` takes |
 | `mqtt` | `hass.config_entries`; MQTT entry version 2.1 |
 | `influxdb` | `hass.config_entries`; InfluxDB entry version 1.1, read from its config flow |
+| `donetick` | `hass.config_entries`; Donetick entry version 1.1, read from its config flow; `hass.auth` users and their `homeassistant` credentials |
 | `network` | `components.network.network.async_get_network`; storage version 1 |
 | `areas` | the area, floor and label registries (public helpers) |
 | `devices` | the device, area and label registries (public helpers); `async_get_devices`, since identifiers are unique only per config entry |
@@ -572,7 +635,8 @@ Kind whose Home Assistant imports fail stops only its own object type.
 
 When an object type reports because one of these differs, its repair issue
 names what differs. The integration tests run against the Home Assistant
-release homelab deploys, pinned in `.github/workflows/ci.yml`.
+release homelab deploys and the Donetick commit hass-configs pins, both
+pinned in `.github/workflows/ci.yml`.
 
 ## Development
 
@@ -582,10 +646,12 @@ own name: `import probatio`, never an alias such as `vol`, as in Home
 Assistant's code. ruff enforces that (ICN001). The unit tests need only
 pytest and probatio. The integration tests need Python
 3.14.2 or later, because they run against the Home Assistant release homelab
-deploys.
+deploys, and a checkout of the Donetick integration at the commit CI pins.
 
 ```sh
 pip install pytest probatio==0.13.0 pytest-homeassistant==2026.11.2 tzdata influxdb==5.3.2 influxdb-client==1.50.0 ruff==0.16.8
+git clone https://github.com/donetick/donetick-hass-integration
+git -C donetick-hass-integration checkout 60c0a9d697aee4e31aa54ce1351d793327bd5925
 python -m pytest tests/ -c tests/pytest.ini
 python -m pytest tests_integration/ -c tests_integration/pytest.ini
 ruff check custom_components/ tests/ tests_integration/

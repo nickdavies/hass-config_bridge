@@ -18,7 +18,17 @@ from collections.abc import Mapping
 from typing import Final
 
 from ..lib.object_type import ObjectType
-from . import areas, devices, energy, entities, http, influxdb, mqtt, network
+from . import (
+    areas,
+    devices,
+    donetick,
+    energy,
+    entities,
+    http,
+    influxdb,
+    mqtt,
+    network,
+)
 
 OBJECT_TYPES: Final[Mapping[str, ObjectType]] = {
     object_type.name: object_type
@@ -26,6 +36,7 @@ OBJECT_TYPES: Final[Mapping[str, ObjectType]] = {
         http.OBJECT_TYPE,
         mqtt.OBJECT_TYPE,
         influxdb.OBJECT_TYPE,
+        donetick.OBJECT_TYPE,
         network.OBJECT_TYPE,
         areas.OBJECT_TYPE,
         devices.OBJECT_TYPE,
