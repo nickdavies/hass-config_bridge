@@ -8,6 +8,7 @@ import pytest
 from custom_components.config_bridge.lib.validators import (
     ensure_list,
     entity_id,
+    http_url,
     icon,
     ip_network,
     keyed_by_entity_id,
@@ -64,6 +65,16 @@ def test_ip_network_refuses_host_bits() -> None:
         ip_network("10.244.0.1/16")
     with pytest.raises(probatio.Invalid):
         ip_network("not-a-network")
+
+
+@pytest.mark.parametrize("bad", ["influx:8086", "http://", "http://h:99999", 8086])
+def test_http_url_needs_a_scheme_and_host(bad) -> None:
+    with pytest.raises(probatio.Invalid):
+        http_url(bad)
+
+
+def test_http_url_is_kept_as_typed() -> None:
+    assert http_url("http://Influx.Example:8086/a/") == "http://Influx.Example:8086/a/"
 
 
 def test_port() -> None:

@@ -12,6 +12,7 @@ import ipaddress
 import re
 from collections.abc import Callable, Mapping
 from typing import Any, Final
+from urllib.parse import urlsplit
 
 import probatio
 
@@ -86,6 +87,24 @@ def ip_network(value: Any) -> str:
 
 port: Final = probatio.All(probatio.Coerce(int), probatio.Range(min=1, max=65535))
 """`cv.port`."""
+
+
+def http_url(value: Any) -> str:
+    """An http:// or https:// URL with a host, checked but kept as typed.
+
+    Config flows store the URL their form was given, so normalising it here
+    would read as drift against an entry made in the UI.
+    """
+    text = string(value)
+    if not text.startswith(("http://", "https://")):
+        raise probatio.Invalid("url starts with http:// or https://")
+    try:
+        if not urlsplit(text).hostname:
+            raise probatio.Invalid("url has no host")
+        urlsplit(text).port  # noqa: B018 - raises on a bad port
+    except ValueError as err:
+        raise probatio.Invalid(f"url is not valid: {err}") from err
+    return text
 
 
 def keyed_by_slug(item_schema: Validator) -> Validator:
