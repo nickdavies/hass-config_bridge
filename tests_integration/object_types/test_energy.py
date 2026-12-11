@@ -39,7 +39,6 @@ GRID_FROM_UI = {
     "number_energy_price": None,
     "entity_energy_price_export": None,
     "number_energy_price_export": None,
-    "cost_adjustment_day": 0,
 }
 SOLAR_FROM_UI = {**SOLAR, "config_entry_solar_forecast": None}
 
@@ -63,12 +62,10 @@ async def test_creates_the_preferences(
 
     manager = await async_get_manager(hass)
     assert manager.data == {
-        "energy_sources": [
-            {**GRID_FROM_UI, "cost_adjustment_day": 0.0},
-            SOLAR_FROM_UI,
-        ],
+        "energy_sources": [GRID_FROM_UI, SOLAR_FROM_UI],
         "device_consumption": [],
         "device_consumption_water": [],
+        "device_consumption_gas": [],
     }
     assert report(hass, "energy") is None
 
@@ -83,7 +80,40 @@ async def test_the_same_dashboard_saved_in_the_ui_is_in_sync(
         energy_sources=[GRID_FROM_UI, SOLAR_FROM_UI],
         device_consumption=[],
         device_consumption_water=[],
+        device_consumption_gas=[],
     )
+    manager = await async_get_manager(hass)
+
+    with patch.object(manager, "async_update") as update:
+        await setup_bridge({"energy": {"energy_sources": [GRID, SOLAR]}})
+
+    update.assert_not_called()
+    assert report(hass, "energy") is None
+
+
+async def test_a_store_migrated_from_1_3_is_in_sync_with_the_same_yaml(
+    recorder_mock: Any,
+    hass: HomeAssistant,
+    setup_bridge: SetupBridge,
+    hass_storage: dict[str, Any],
+) -> None:
+    # A 1.3 store as Home Assistant 2026.11 saved it from the dialogs: a grid
+    # with cost_adjustment_day, and no gas devices. The migration drops the
+    # one and adds the other, so the upgrade boot writes nothing.
+    hass_storage["energy"] = {
+        "version": 1,
+        "minor_version": 3,
+        "key": "energy",
+        "data": {
+            "energy_sources": [
+                {**GRID_FROM_UI, "cost_adjustment_day": 0.0},
+                SOLAR_FROM_UI,
+            ],
+            "device_consumption": [],
+            "device_consumption_water": [],
+        },
+    }
+    assert await async_setup_component(hass, "energy", {})
     manager = await async_get_manager(hass)
 
     with patch.object(manager, "async_update") as update:
@@ -151,6 +181,7 @@ async def test_unknown_keys_report(
         "energy_sources": [{**SOLAR_FROM_UI, "forecast_tilt": 30}],
         "device_consumption": [],
         "device_consumption_water": [],
+        "device_consumption_gas": [],
     }
 
     await setup_bridge({"energy": {"energy_sources": [SOLAR]}})

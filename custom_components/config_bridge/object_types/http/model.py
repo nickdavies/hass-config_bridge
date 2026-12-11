@@ -46,6 +46,17 @@ def _forwarded_for_needs_proxies(conf: dict[str, Any]) -> dict[str, Any]:
     return conf
 
 
+def _remote_peer_certificate_needs_one(conf: dict[str, Any]) -> dict[str, Any]:
+    """HA's settings page refuses this pair. The store would take it, and HA's
+    HTTP setup would then fail on the boot that tries it."""
+    if conf.get("ssl_peer_certificate_remote") and not conf.get("ssl_peer_certificate"):
+        raise probatio.Invalid(
+            "ssl_peer_certificate_remote needs ssl_peer_certificate",
+            path=["ssl_peer_certificate"],
+        )
+    return conf
+
+
 SCHEMA: Final = probatio.All(
     probatio.Schema(
         {
@@ -55,6 +66,7 @@ SCHEMA: Final = probatio.All(
             probatio.Optional("server_port"): port,
             probatio.Optional("ssl_certificate"): string,
             probatio.Optional("ssl_peer_certificate"): string,
+            probatio.Optional("ssl_peer_certificate_remote"): probatio.Boolean(),
             probatio.Optional("ssl_key"): string,
             probatio.Optional("cors_allowed_origins"): probatio.All(
                 ensure_list, [string]
@@ -72,6 +84,7 @@ SCHEMA: Final = probatio.All(
         }
     ),
     _forwarded_for_needs_proxies,
+    _remote_peer_certificate_needs_one,
 )
 """The settings of Home Assistant's `http:` key, in the same shape (`base_url`
 excepted). The Kind applies Home Assistant's own schema on top, which fills
@@ -79,7 +92,7 @@ in its defaults."""
 
 # --- the store ---------------------------------------------------------------
 
-# The store's own vocabulary, at storage version 3.1. The Kind checks Home
+# The store's own vocabulary, at storage version 3.2. The Kind checks Home
 # Assistant uses these exact values before trusting any decision made here.
 ACTIVE_STABLE: Final = "stable"
 ACTIVE_PENDING: Final = "pending"

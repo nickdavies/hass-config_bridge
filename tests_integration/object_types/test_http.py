@@ -199,13 +199,13 @@ async def test_unfamiliar_store_version_reports_instead_of_writing(
 ) -> None:
     store = await boot(hass)
 
-    with patch("homeassistant.components.http.config.STORAGE_MINOR_VERSION", 2):
+    with patch("homeassistant.components.http.config.STORAGE_MINOR_VERSION", 3):
         await setup_bridge({"http": YAML})
 
     assert store.pending is None
     issue = report(hass, "http")
     assert issue is not None
-    assert "version 3.2" in issue.translation_placeholders["reason"]
+    assert "version 3.3" in issue.translation_placeholders["reason"]
 
 
 async def test_an_ssl_profile_from_the_yaml_is_in_sync_once_stored(
@@ -244,6 +244,38 @@ async def test_a_store_migrated_from_2_2_is_in_sync_with_the_same_yaml(
 
     await setup_bridge({"http": YAML})
 
+    assert store.pending is None
+    assert report(hass, "http") is None
+
+
+async def test_a_store_migrated_from_3_1_is_in_sync_with_the_same_yaml(
+    hass: HomeAssistant, setup_bridge: SetupBridge, hass_storage: dict[str, Any]
+) -> None:
+    # A 3.1 store as Home Assistant 2026.11 wrote it from this YAML, before
+    # ssl_peer_certificate_remote existed. The migration sets it to its
+    # default, which is what the YAML leaves out, so the upgrade boot stages
+    # nothing.
+    stable = {
+        key: value
+        for key, value in full(YAML).items()
+        if key != "ssl_peer_certificate_remote"
+    }
+    stable |= {
+        "created_at": "2026-11-23T21:00:00.000000+00:00",
+        "error": None,
+        "error_message": None,
+    }
+    hass_storage["http"] = {
+        "version": 3,
+        "minor_version": 1,
+        "key": "http",
+        "data": {"stable": stable, "pending": None, "yaml_migration_done": True},
+    }
+    store = await boot(hass)
+
+    await setup_bridge({"http": YAML})
+
+    assert store.stable["ssl_peer_certificate_remote"] is False
     assert store.pending is None
     assert report(hass, "http") is None
 

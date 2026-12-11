@@ -481,11 +481,12 @@ energy:
     - stat_consumption: sensor.fridge_energy
       name: Fridge
   device_consumption_water: []
+  device_consumption_gas: []
 ```
 
 | source `type` | keys |
 |---|---|
-| `grid` | `stat_energy_from`, `stat_energy_to`, `stat_cost`, `entity_energy_price` or `number_energy_price`, `stat_compensation`, `entity_energy_price_export` or `number_energy_price_export`, `stat_rate` or `power_config`, `cost_adjustment_day` (default `0`), `name`; at least one meter or power sensor |
+| `grid` | `stat_energy_from`, `stat_energy_to`, `stat_cost`, `entity_energy_price` or `number_energy_price`, `stat_compensation`, `entity_energy_price_export` or `number_energy_price_export`, `stat_rate` or `power_config`, `name`; at least one meter or power sensor |
 | `solar` | `stat_energy_from` (required), `stat_rate`, `config_entry_solar_forecast`, `name` |
 | `battery` | `stat_energy_from` and `stat_energy_to` (required), `stat_rate` or `power_config`, `stat_soc`, `capacity`, `name` |
 | `gas`, `water` | `stat_energy_from` (required), `stat_rate`, `stat_cost`, `entity_energy_price` or `number_energy_price`, `name` |
@@ -623,7 +624,7 @@ Kind whose Home Assistant imports fail stops only its own object type.
 
 | object type | Home Assistant internal |
 |---|---|
-| `http` | `components.http.config`: the store, storage version 3.1; `util.ssl.SSLProfile`, the profiles `ssl_profile` takes |
+| `http` | `components.http.config`: the store, storage version 3.2; `util.ssl.SSLProfile`, the profiles `ssl_profile` takes |
 | `mqtt` | `hass.config_entries`; MQTT entry version 2.1 |
 | `influxdb` | `hass.config_entries`; InfluxDB entry version 1.1, read from its config flow |
 | `donetick` | `hass.config_entries`; Donetick entry version 1.1, read from its config flow; `hass.auth` users and their `homeassistant` credentials |
@@ -631,7 +632,7 @@ Kind whose Home Assistant imports fail stops only its own object type.
 | `areas` | the area, floor and label registries (public helpers) |
 | `devices` | the device, area and label registries (public helpers); `async_get_devices`, since identifiers are unique only per config entry |
 | `entities` | the entity, area and label registries (public helpers); entity aliases as a list holding `COMPUTED_NAME` |
-| `energy` | `components.energy.data`: the energy manager and its schemas, storage version 1.3; `energy.helpers.generate_power_sensor_entity_id` |
+| `energy` | `components.energy.data`: the energy manager and its schemas, storage version 1.5; `energy.helpers.generate_power_sensor_entity_id` |
 
 When an object type reports because one of these differs, its repair issue
 names what differs. The integration tests run against the Home Assistant
@@ -649,7 +650,7 @@ pytest and probatio. The integration tests need Python
 deploys, and a checkout of the Donetick integration at the commit CI pins.
 
 ```sh
-pip install pytest probatio==0.13.0 pytest-homeassistant==2026.11.2 tzdata influxdb==5.3.2 influxdb-client==1.50.0 ruff==0.16.8
+pip install pytest probatio==0.13.0 pytest-homeassistant==2026.12.2 tzdata influxdb==5.3.2 influxdb-client==1.50.0 ruff==0.16.8
 git clone https://github.com/donetick/donetick-hass-integration
 git -C donetick-hass-integration checkout 60c0a9d697aee4e31aa54ce1351d793327bd5925
 python -m pytest tests/ -c tests/pytest.ini

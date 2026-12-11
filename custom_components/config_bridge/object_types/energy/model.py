@@ -10,7 +10,7 @@ when the YAML leaves it out, as the energy configuration dialogs save it.
 That way a dashboard set up in the UI and the same dashboard in YAML compare
 equal.
 
-Written against `.storage/energy` version 1.3. The Kind refuses to write to
+Written against `.storage/energy` version 1.5. The Kind refuses to write to
 any other version.
 """
 
@@ -92,7 +92,6 @@ _GRID_FIELDS: Final = {
     "number_energy_price_export": _price,
     "stat_rate": statistic_id,
     "power_config": _POWER_CONFIG,
-    "cost_adjustment_day": _price,
     "name": string,
 }
 _SOLAR_FIELDS: Final = {
@@ -226,14 +225,20 @@ SCHEMA: Final = probatio.Schema(
         probatio.Optional("energy_sources", default=list): [_source],
         probatio.Optional("device_consumption", default=list): [_DEVICE],
         probatio.Optional("device_consumption_water", default=list): [_DEVICE],
+        probatio.Optional("device_consumption_gas", default=list): [_DEVICE],
     }
 )
 
 # --- the preferences ---------------------------------------------------------
 
-STORE_VERSION: Final = (1, 3)
+STORE_VERSION: Final = (1, 5)
 
-LISTS: Final = ("energy_sources", "device_consumption", "device_consumption_water")
+LISTS: Final = (
+    "energy_sources",
+    "device_consumption",
+    "device_consumption_water",
+    "device_consumption_gas",
+)
 """The preferences' keys, all of them lists. The whole of each is replaced."""
 
 ALWAYS_STORED: Final[Mapping[str, tuple[str, ...]]] = {
@@ -267,10 +272,9 @@ def render_energy(
         "energy_sources": [
             _render_source(source, power_sensor_id) for source in conf["energy_sources"]
         ],
-        "device_consumption": [dict(device) for device in conf["device_consumption"]],
-        "device_consumption_water": [
-            dict(device) for device in conf["device_consumption_water"]
-        ],
+        **{
+            devices: [dict(device) for device in conf[devices]] for devices in LISTS[1:]
+        },
     }
 
 
@@ -280,8 +284,6 @@ def _render_source(
     source_type = source["type"]
     rendered: dict[str, Any] = {key: None for key in ALWAYS_STORED[source_type]}
     rendered.update(source)
-    if source_type == "grid":
-        rendered.setdefault("cost_adjustment_day", 0.0)
     # Home Assistant sets stat_rate from power_config as it saves: the sensor
     # itself, or the one it makes to invert or combine two.
     if power_config := source.get("power_config"):
@@ -346,8 +348,6 @@ def export_energy(prefs: Mapping[str, Any]) -> dict[str, Any]:
 
 def _export_source(source: Mapping[str, Any]) -> dict[str, Any]:
     exported = _without_unset(source)
-    if exported.get("cost_adjustment_day") == 0:
-        del exported["cost_adjustment_day"]
     if "power_config" in exported:
         exported.pop("stat_rate", None)
     return exported

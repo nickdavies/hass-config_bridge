@@ -157,6 +157,13 @@ def test_forwarded_for_needs_a_trusted_proxy() -> None:
         SCHEMA({"use_x_forwarded_for": True})
 
 
+def test_remote_peer_certificate_needs_a_peer_certificate() -> None:
+    with pytest.raises(probatio.Invalid, match="needs ssl_peer_certificate"):
+        SCHEMA({"ssl_peer_certificate_remote": True})
+    conf = {"ssl_peer_certificate": "/ssl/ca.pem", "ssl_peer_certificate_remote": True}
+    assert SCHEMA(conf) == conf
+
+
 def test_login_threshold_accepts_the_disabled_sentinel() -> None:
     assert SCHEMA({"login_attempts_threshold": -1})["login_attempts_threshold"] == -1
     with pytest.raises(probatio.Invalid):

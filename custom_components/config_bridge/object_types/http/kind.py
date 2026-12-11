@@ -27,7 +27,7 @@ from ...lib.plan import Plan, Step
 from . import model
 from .model import HttpAction, HttpDecision
 
-STORE_VERSION: Final = (3, 1)
+STORE_VERSION: Final = (3, 2)
 """The `.storage/http` version this Kind was written against."""
 
 RESTAGED: Final = "restaged"
