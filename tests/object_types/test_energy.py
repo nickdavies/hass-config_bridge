@@ -36,7 +36,6 @@ GRID_STORED = {
     "stat_compensation": None,
     "entity_energy_price_export": None,
     "number_energy_price_export": None,
-    "cost_adjustment_day": 0.0,
 }
 SOLAR_STORED = {**SOLAR, "config_entry_solar_forecast": None}
 
@@ -55,6 +54,7 @@ def test_renders_what_the_dialogs_store() -> None:
         "energy_sources": [GRID_STORED, SOLAR_STORED],
         "device_consumption": [],
         "device_consumption_water": [],
+        "device_consumption_gas": [],
     }
 
 
@@ -63,6 +63,7 @@ def test_nothing_is_the_defaults() -> None:
         "energy_sources": [],
         "device_consumption": [],
         "device_consumption_water": [],
+        "device_consumption_gas": [],
     }
 
 
@@ -87,9 +88,13 @@ def test_power_config_sets_stat_rate_as_home_assistant_does() -> None:
     assert inverted["energy_sources"][0]["stat_rate"] == "sensor.energy_grid_generated"
 
 
-def test_devices() -> None:
+@pytest.mark.parametrize(
+    "devices",
+    ["device_consumption", "device_consumption_water", "device_consumption_gas"],
+)
+def test_devices(devices: str) -> None:
     device = {"stat_consumption": "sensor.fridge_energy", "name": "Fridge"}
-    assert render({"device_consumption": [device]})["device_consumption"] == [device]
+    assert render({devices: [device]})[devices] == [device]
 
 
 def test_external_statistics_are_allowed() -> None:
@@ -118,6 +123,8 @@ def test_external_statistics_are_allowed() -> None:
             "power_config": {"stat_rate": "sensor.a", "stat_rate_inverted": "sensor.b"},
         },
         {**GRID, "power_config": {"stat_rate_from": "sensor.a"}},
+        # Home Assistant's schema strips it, so it would never be stored.
+        {**GRID, "cost_adjustment_day": 1.5},
         {"type": "battery", "stat_energy_from": "sensor.out"},
         {
             "type": "battery",
@@ -177,7 +184,7 @@ def test_export_round_trips() -> None:
         "device_consumption": [{"stat_consumption": "sensor.fridge_energy"}],
     }
     exported = export_energy(render(conf))
-    # Unset keys, the zero adjustment and the derived stat_rate are left out.
+    # Unset keys and the derived stat_rate are left out.
     assert exported == conf
     assert render(exported) == render(conf)
 
