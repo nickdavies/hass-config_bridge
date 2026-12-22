@@ -94,6 +94,21 @@ async def test_an_entity_renamed_in_the_ui_is_renamed_back(
     assert entry(hass, "light.b") is None
 
 
+async def test_an_entity_found_by_unique_id_gets_the_listed_id(
+    hass: HomeAssistant, setup_bridge: SetupBridge, hass_storage: dict[str, Any]
+) -> None:
+    light = register(hass, "light.made_up")
+
+    await setup_bridge(
+        {"entities": {"items": {"light.a": {"unique_id": ["test", "made_up"]}}}}
+    )
+
+    assert entry(hass, "light.a").id == light.id
+    assert entry(hass, "light.made_up") is None
+    assert owned(hass_storage) == {"light.a": light.id}
+    assert report(hass, "entities") is None
+
+
 async def test_an_entity_no_longer_listed_is_released(
     hass: HomeAssistant, setup_bridge: SetupBridge, hass_storage: dict[str, Any]
 ) -> None:

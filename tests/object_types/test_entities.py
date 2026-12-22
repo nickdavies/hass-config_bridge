@@ -13,20 +13,25 @@ from custom_components.config_bridge.object_types.entities.model import (
     DEFAULTS,
     SCHEMA,
     LiveEntity,
+    Wanted,
     export_item,
     missing_references,
     plan_entities,
     render,
+    want,
 )
 
 
 def live(entity_id: str, registry_id: str, **fields: Any) -> LiveEntity:
-    return LiveEntity(registry_id, entity_id, {**DEFAULTS, **fields})
+    """An entity of the `test` integration, whose unique id is `u-<registry id>`."""
+    return LiveEntity(
+        registry_id, entity_id, ("test", f"u-{registry_id}"), {**DEFAULTS, **fields}
+    )
 
 
-def yaml(**items: dict[str, Any]) -> dict[str, tuple[str, dict[str, Any]]]:
+def yaml(**items: dict[str, Any]) -> dict[str, tuple[str, Wanted]]:
     return {
-        entity_id.replace("__", "."): (YAML_OWNER, render(item))
+        entity_id.replace("__", "."): (YAML_OWNER, want(item))
         for entity_id, item in items.items()
     }
 
@@ -61,6 +66,17 @@ class TestSchema:
     def test_area_id_is_an_id(self) -> None:
         with pytest.raises(probatio.Invalid):
             SCHEMA({"items": {"light.a": {"area_id": "Living Room"}}})
+
+    def test_unique_id_is_an_integration_and_its_id(self) -> None:
+        items = SCHEMA({"items": {"light.a": {"unique_id": ["hue", 12]}}})["items"]
+        assert items["light.a"]["unique_id"] == ("hue", "12")
+
+    @pytest.mark.parametrize(
+        "value", ["hue", ["hue"], ["hue", "a", "b"], ["Hue!", "a"]]
+    )
+    def test_a_unique_id_of_another_shape_is_refused(self, value: Any) -> None:
+        with pytest.raises(probatio.Invalid):
+            SCHEMA({"items": {"light.a": {"unique_id": value}}})
 
 
 def test_render_fills_every_field() -> None:
@@ -129,7 +145,9 @@ class TestPlan:
             {"light.a": "r1"},
         )
         assert plan.changes == ()
-        assert "another entity has since taken its id" in plan.problems[0]
+        assert plan.problems == (
+            "light.a: its entity is now light.renamed, and another entity has this id",
+        )
 
     def test_an_unregistered_entity_is_a_problem(self) -> None:
         plan = plan_entities(yaml(light__a={}), {}, {})
@@ -160,17 +178,89 @@ class TestPlan:
 
     def test_a_claimed_entity_says_who_claimed_it(self) -> None:
         plan = plan_entities(
-            {"switch.k": ("lights", render({"area_id": "kitchen"}))},
+            {"switch.k": ("lights", want({"area_id": "kitchen"}))},
             {"switch.k": live("switch.k", "r1")},
             {},
         )
         assert plan.changes[0].summary == "Pin switch.k (claimed by lights)"
 
 
+class TestPlanByUniqueId:
+    def test_the_entity_is_found_and_given_the_listed_id(self) -> None:
+        plan = plan_entities(
+            yaml(light__a={"unique_id": ("test", "u-r1")}),
+            {"light.made_up": live("light.made_up", "r1")},
+            {},
+        )
+        (change,) = plan.changes
+        assert change.current_entity_id == "light.made_up"
+        assert change.changes == (FieldChange("entity_id", "light.made_up", "light.a"),)
+        assert plan.owned_after == {"light.a": "r1"}
+
+    def test_it_decides_over_what_the_ledger_remembers(self) -> None:
+        plan = plan_entities(
+            yaml(light__a={"unique_id": ("test", "u-r2")}),
+            {
+                "light.old": live("light.old", "r1"),
+                "light.new": live("light.new", "r2"),
+            },
+            {"light.a": "r1"},
+        )
+        assert [change.registry_id for change in plan.changes] == ["r2"]
+
+    def test_an_unknown_unique_id_is_a_problem_even_if_the_entity_id_exists(
+        self,
+    ) -> None:
+        plan = plan_entities(
+            yaml(light__a={"unique_id": ("test", "gone")}),
+            {"light.a": live("light.a", "r1")},
+            {},
+        )
+        assert plan.changes == ()
+        assert plan.problems == (
+            "light.a: no light from test with unique id 'gone' in the entity registry",
+        )
+
+    def test_unique_ids_are_per_entity_domain(self) -> None:
+        plan = plan_entities(
+            yaml(light__a={"unique_id": ("test", "u-r1")}),
+            {"switch.a": live("switch.a", "r1")},
+            {},
+        )
+        assert "no light from test" in plan.problems[0]
+
+    def test_an_id_another_entity_has_is_a_problem(self) -> None:
+        plan = plan_entities(
+            yaml(light__a={"unique_id": ("test", "u-r1")}),
+            {"light.b": live("light.b", "r1"), "light.a": live("light.a", "r2")},
+            {},
+        )
+        assert plan.changes == ()
+        assert "another entity has this id" in plan.problems[0]
+
+    def test_one_entity_listed_under_two_ids_is_a_problem(self) -> None:
+        plan = plan_entities(
+            yaml(light__a={}, light__b={"unique_id": ("test", "u-r1")}),
+            {"light.a": live("light.a", "r1")},
+            {},
+        )
+        assert plan.problems == ("light.b: the same entity is listed as light.a",)
+
+    def test_changing_the_listed_id_renames_and_does_not_release(self) -> None:
+        plan = plan_entities(
+            yaml(light__b={"unique_id": ("test", "u-r1"), "area_id": "kitchen"}),
+            {"light.a": live("light.a", "r1", area_id="kitchen")},
+            {"light.a": "r1"},
+        )
+        (change,) = plan.changes
+        assert change.changes == (FieldChange("entity_id", "light.a", "light.b"),)
+        assert plan.owned_after == {"light.b": "r1"}
+
+
 def test_missing_areas_and_labels() -> None:
     desired = {
         **yaml(light__a={"area_id": "attic", "labels": ["up", "down"]}),
-        "switch.k": ("lights", render({"area_id": "cellar"})),
+        "switch.k": ("lights", want({"area_id": "cellar"})),
     }
     assert missing_references(desired, {"kitchen"}, {"down"}) == [
         "light.a: area 'attic' doesn't exist",

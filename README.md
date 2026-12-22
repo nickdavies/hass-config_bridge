@@ -417,6 +417,8 @@ entities:
       hidden: false
       disabled: false
     sensor.fridge_door_battery:     # nothing listed: every field its default
+    media_player.gym:               # found by unique id, then given this id
+      unique_id: [music_assistant, pl461c59342efe]
 ```
 
 Every field above is pinned, listed or not. A field left out goes back to the
@@ -433,6 +435,16 @@ UI is renamed back.
   assistant exposure), its categories, and a device class override, which is
   always cleared.
 
+**`unique_id`** says which entity an item means: the integration's domain and
+the integration's own id for the entity. Without it, the item means whichever
+entity has the listed id, so the entity must already be called that. With it,
+the bridge finds the entity whatever it is called and renames it, so an entity
+that Home Assistant gave a poor id gets a good one, and gets it again if the
+registry is rebuilt. Home Assistant shows neither part in the UI; both are in
+`.storage/core.entity_registry`, as `platform` and `unique_id`. Changing the
+key of an item that has a `unique_id` renames the entity. Nothing that refers
+to the old id, such as an automation or a dashboard, is changed.
+
 The bridge manages only the entities that are listed, by the YAML or by a
 claim. One that stops being listed is released: its fields go back to the
 integration's own values once, and it is left alone from then on. Entities
@@ -441,8 +453,8 @@ never listed are untouched.
 The listed entities and their registry ids are kept in
 `.storage/config_bridge`. The registry id is what finds an entity renamed in
 the UI. If the file is lost, an entity renamed since is reported missing
-rather than renamed back, and one no longer listed keeps its pinned values
-rather than being released.
+rather than renamed back (unless its item has a `unique_id`), and one no
+longer listed keeps its pinned values rather than being released.
 
 Entities are reconciled once Home Assistant has started, after `areas`, so
 every integration's entities are registered and an area created on the same
@@ -450,6 +462,8 @@ boot already exists. Anything that would make a write fail is checked before
 anything is written:
 
 - an entity that isn't in the entity registry
+- an entity id that another entity already has
+- an entity listed under two ids
 - an area or label that doesn't exist
 - an entity listed twice, by the YAML and a claim or by two claims
 

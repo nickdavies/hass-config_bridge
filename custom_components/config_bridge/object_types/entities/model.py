@@ -8,11 +8,18 @@ Each item pins one entity registry entry to what git says:
           area_id: kitchen
         sensor.fridge_door_battery:
           hidden: true
+        media_player.gym:
+          unique_id: [music_assistant, pl461c59342efe]
 
 Every field a person can set on an entity in the UI and the bridge manages is
 pinned, whether the item sets it or not: a field left out is put back to the
 integration's own value. That includes the entity id itself, so an entity
 renamed in the UI is renamed back.
+
+An item finds its entity by the entity id it is listed under or, with
+`unique_id`, by the integration and that integration's own id for it. The
+second kind gives an entity its id in the first place, whatever id Home
+Assistant made up for it.
 
 Other integrations add items for their own entities with `claim_entities`
 (see `config_bridge.claims`), in the same shape. An entity may be listed
@@ -41,13 +48,27 @@ from ...lib.validators import (
     string,
 )
 
+type UniqueId = tuple[str, str]
+"""An integration's domain and its own id for an entity. The registry keeps
+these unique within an entity domain (`light`, `sensor`)."""
+
 # --- the YAML ----------------------------------------------------------------
+
+
+def _unique_id(value: Any) -> UniqueId:
+    """`[integration, unique id]`."""
+    if not isinstance(value, (list, tuple)) or len(value) != 2:
+        raise probatio.Invalid("expected [integration, unique id]")
+    integration, unique_id = value
+    return slug(integration), string(unique_id)
+
 
 ITEM_SCHEMA: Final = probatio.All(
     # `light.x:` with nothing under it pins every field to its default.
     lambda value: {} if value is None else value,
     probatio.Schema(
         {
+            probatio.Optional("unique_id"): _unique_id,
             probatio.Optional("area_id"): slug,
             probatio.Optional("name"): string,
             probatio.Optional("icon"): icon,
@@ -109,12 +130,26 @@ def export_item(fields: Mapping[str, Any]) -> dict[str, Any] | None:
 
 
 @dataclass(frozen=True, slots=True)
+class Wanted:
+    """One item: how its entity should be, and how to find it."""
+
+    fields: Mapping[str, Any]
+    unique_id: UniqueId | None
+    """None to find it by the entity id it is listed under."""
+
+
+def want(item: Mapping[str, Any]) -> Wanted:
+    return Wanted(render(item), item.get("unique_id"))
+
+
+@dataclass(frozen=True, slots=True)
 class LiveEntity:
     """One entity registry entry, as the Kind read it."""
 
     registry_id: str
     """The registry's own id for the entry, which a rename doesn't change."""
     entity_id: str
+    unique_id: UniqueId
     fields: Mapping[str, Any]
 
 
@@ -147,8 +182,12 @@ class EntitiesPlan:
     """Listed entity id to registry id, for the ledger."""
 
 
+def _domain(entity_id: str) -> str:
+    return entity_id.partition(".")[0]
+
+
 def plan_entities(
-    desired: Mapping[str, tuple[str, Mapping[str, Any]]],
+    desired: Mapping[str, tuple[str, Wanted]],
     live: Mapping[str, LiveEntity],
     owned: Mapping[str, str],
 ) -> EntitiesPlan:
@@ -158,8 +197,12 @@ def plan_entities(
     `live` is every registry entry by its current entity id. `owned` is what
     the ledger remembered: listed entity id to registry id. That is how an
     entity renamed in the UI is found again, under the id it was renamed to.
+    An item with a `unique_id` needs no remembering.
     """
     by_registry_id = {entry.registry_id: entry for entry in live.values()}
+    by_unique_id = {
+        (_domain(entry.entity_id), entry.unique_id): entry for entry in live.values()
+    }
 
     def find(entity_id: str) -> LiveEntity | None:
         remembered = by_registry_id.get(owned.get(entity_id, ""))
@@ -168,17 +211,32 @@ def plan_entities(
     changes: list[EntityChange] = []
     problems: list[str] = []
     owned_after: dict[str, str] = {}
+    listed_as: dict[str, str] = {}
     for entity_id in sorted(desired):
-        owner, fields = desired[entity_id]
-        entry = find(entity_id)
+        owner, wanted = desired[entity_id]
+        fields = wanted.fields
+        if wanted.unique_id is None:
+            entry = find(entity_id)
+            missing = "no such entity in the entity registry"
+        else:
+            entry = by_unique_id.get((_domain(entity_id), wanted.unique_id))
+            integration, unique_id = wanted.unique_id
+            missing = (
+                f"no {_domain(entity_id)} from {integration} with unique id "
+                f"{unique_id!r} in the entity registry"
+            )
         if entry is None:
-            problems.append(f"{entity_id}: no such entity in the entity registry")
+            problems.append(f"{entity_id}: {missing}")
             continue
+        if (other := listed_as.get(entry.registry_id)) is not None:
+            problems.append(f"{entity_id}: the same entity is listed as {other}")
+            continue
+        listed_as[entry.registry_id] = entity_id
         holder = live.get(entity_id)
         if holder is not None and holder.registry_id != entry.registry_id:
             problems.append(
-                f"{entity_id}: renamed to {entry.entity_id} in the UI, and another "
-                "entity has since taken its id"
+                f"{entity_id}: its entity is now {entry.entity_id}, and another "
+                "entity has this id"
             )
             continue
         owned_after[entity_id] = entry.registry_id
@@ -196,6 +254,8 @@ def plan_entities(
         entry = find(entity_id)
         if entry is None:
             continue  # gone from the registry; nothing left to release
+        if entry.registry_id in listed_as:
+            continue  # still listed, under a new entity id
         if moves := diff_fields(DEFAULTS, entry.fields):
             changes.append(
                 EntityChange(
@@ -212,14 +272,15 @@ def plan_entities(
 
 
 def missing_references(
-    desired: Mapping[str, tuple[str, Mapping[str, Any]]],
+    desired: Mapping[str, tuple[str, Wanted]],
     areas: set[str],
     labels: set[str],
 ) -> list[str]:
     """Areas and labels the items name that Home Assistant doesn't have."""
     problems = []
     for entity_id in sorted(desired):
-        owner, fields = desired[entity_id]
+        owner, wanted = desired[entity_id]
+        fields = wanted.fields
         by = claimed_by(owner)
         if fields["area_id"] is not None and fields["area_id"] not in areas:
             problems.append(
