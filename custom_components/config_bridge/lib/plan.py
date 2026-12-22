@@ -26,6 +26,11 @@ class Plan:
     A blocked plan is reported exactly like a failed one: the steps show what
     would have happened, and nothing is written.
 
+    `unmet` and `waiting` describe items the Kind left out of `steps` because
+    nothing can be written for them now. They don't hold the steps back.
+    `unmet` ones need a person, so they raise a repair issue; `waiting` ones
+    are expected to sort themselves out, so they are only logged.
+
     `payload` is private to the Kind that produced the plan: whatever its
     `apply` needs, carried through the runner untouched.
     """
@@ -33,6 +38,8 @@ class Plan:
     steps: tuple[Step, ...] = ()
     blocked: str | None = None
     note: str | None = None
+    unmet: tuple[str, ...] = ()
+    waiting: tuple[str, ...] = ()
     payload: Any = None
 
     @property

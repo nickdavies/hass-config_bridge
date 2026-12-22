@@ -83,12 +83,32 @@ class TestPlan:
         plan = plan_devices({Z: (YAML_OWNER, DEFAULTS)}, {Z: live("d1")}, set())
         assert plan.changes == ()
 
-    def test_an_unregistered_device_is_a_problem(self) -> None:
+    def test_a_claimed_device_that_is_not_registered_is_a_problem(self) -> None:
         plan = plan_devices({Z: ("plants", DEFAULTS)}, {}, set())
         assert plan.problems == (
             "device mqtt zigbee2mqtt_0x01 (claimed by plants): no such device in "
             "the device registry",
         )
+        assert plan.unseen == plan.gone == plan.owned_after == ()
+
+    def test_a_listed_device_never_pinned_is_unseen(self) -> None:
+        other = ("mqtt", "zigbee2mqtt_0x02")
+        listed = (YAML_OWNER, render({"area_id": "dining"}))
+        plan = plan_devices({Z: listed, other: listed}, {other: live("d2")}, set())
+        assert plan.unseen == (Z,)
+        assert plan.gone == plan.problems == ()
+        assert [change.key for change in plan.changes] == [other]
+        assert plan.owned_after == (other,)
+
+    def test_a_listed_device_pinned_before_is_gone_and_stays_owned(self) -> None:
+        plan = plan_devices({Z: (YAML_OWNER, DEFAULTS)}, {}, {Z})
+        assert plan.gone == (Z,)
+        assert plan.unseen == plan.problems == ()
+        assert plan.owned_after == (Z,)
+
+    def test_a_gone_device_no_longer_listed_is_forgotten(self) -> None:
+        plan = plan_devices({}, {}, {Z})
+        assert plan.gone == plan.changes == ()
         assert plan.owned_after == ()
 
     def test_a_device_no_longer_listed_is_released(self) -> None:

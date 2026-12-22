@@ -16,4 +16,8 @@ Home Assistant isn't what it was written against.
 ISSUE_REPORT: Final = "report"
 """Translation key for an object type that was not applied. One issue each."""
 
+ISSUE_UNMET: Final = "unmet"
+"""Translation key for an object type applied except for some of its items. It
+takes the place of the object type's `ISSUE_REPORT` issue, under the same id."""
+
 SERVICE_EXPORT: Final = "export"

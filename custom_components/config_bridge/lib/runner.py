@@ -7,6 +7,9 @@ An object type ends every run in one of three places:
 - **reported**: nothing was written, and a repair issue says why and what
   would have changed.
 
+The first two can leave some items out (`Plan.unmet` and `Plan.waiting`),
+which are raised as a repair issue of their own and logged respectively.
+
 Reported covers `report_only: true`, a plan the Kind blocked itself, and
 anything at all going wrong while importing the Kind, planning, applying or
 verifying. Kinds read and write Home Assistant internals; when one of those
@@ -20,6 +23,7 @@ job or reports again.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Mapping
 from enum import StrEnum
@@ -30,12 +34,13 @@ from homeassistant.core import (
     ServiceCall,
     ServiceResponse,
     SupportsResponse,
+    callback,
 )
 from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.service import async_register_admin_service
 from homeassistant.helpers.start import async_at_started
 
-from ..const import CONF_REPORT_ONLY, DOMAIN, ISSUE_REPORT, SERVICE_EXPORT
+from ..const import CONF_REPORT_ONLY, DOMAIN, ISSUE_REPORT, ISSUE_UNMET, SERVICE_EXPORT
 from .kind import Kind, KindError, RunAt
 from .ledger import Ledger
 from .object_type import ObjectType
@@ -116,12 +121,35 @@ def _runner_for(
 ) -> Callable[[HomeAssistant], Awaitable[None]]:
     """One callback that runs them in turn, each finished before the next plans.
 
-    Separate callbacks would each be their own task, free to interleave.
+    Separate callbacks would each be their own task, free to interleave. The
+    lock keeps the reruns a Kind asks for (`Kind.async_watch`) in turn too.
     """
+    lock = asyncio.Lock()
 
     async def run(hass: HomeAssistant) -> None:
-        for name, kind, report_only in kinds:
-            await async_run_kind(hass, name, kind, report_only=report_only)
+        async with lock:
+            for name, kind, report_only in kinds:
+                try:
+                    kind.async_watch(_rerun_for(hass, name, kind, report_only))
+                except Exception as err:  # noqa: BLE001
+                    _report(hass, name, _reason(err, _WATCHING))
+                    continue
+                await async_run_kind(hass, name, kind, report_only=report_only)
+
+    def _rerun_for(
+        hass: HomeAssistant, name: str, kind: Kind, report_only: bool
+    ) -> Callable[[], None]:
+        async def run_again() -> None:
+            async with lock:
+                await async_run_kind(hass, name, kind, report_only=report_only)
+
+        @callback
+        def rerun() -> None:
+            hass.async_create_task(
+                run_again(), f"{DOMAIN} rerun {name}", eager_start=False
+            )
+
+        return rerun
 
     return run
 
@@ -145,7 +173,7 @@ async def async_run_kind(
             except Exception as err:  # noqa: BLE001
                 return _report(hass, name, _reason(err, _RECORDING))
         _LOGGER.debug("%s: in sync", name)
-        _clear(hass, name)
+        _settle(hass, name, plan)
         return Outcome.IN_SYNC
 
     if report_only:
@@ -161,11 +189,12 @@ async def async_run_kind(
         return _report(hass, name, _reason(err, _APPLYING), plan)
 
     _LOGGER.info("%s: applied\n%s", name, render_plan(plan))
-    _clear(hass, name)
+    _settle(hass, name, plan)
     return Outcome.APPLIED
 
 
 _LOADING = "while importing its Kind"
+_WATCHING = "while subscribing to changes"
 _PLANNING = "while reading Home Assistant"
 _RECORDING = "while recording its state for the next boot"
 _APPLYING = "while applying, so some of these changes may already have been made"
@@ -210,8 +239,26 @@ def _report(
     return Outcome.REPORTED
 
 
-def _clear(hass: HomeAssistant, name: str) -> None:
-    ir.async_delete_issue(hass, DOMAIN, _issue_id(name))
+def _settle(hass: HomeAssistant, name: str, plan: Plan) -> None:
+    """Leave only what the plan couldn't meet: an issue if any, else none."""
+    if plan.waiting:
+        _LOGGER.info("%s: waiting for %s", name, "; ".join(plan.waiting))
+    if not plan.unmet:
+        ir.async_delete_issue(hass, DOMAIN, _issue_id(name))
+        return
+    _LOGGER.warning("%s: left out %s", name, "; ".join(plan.unmet))
+    ir.async_create_issue(
+        hass,
+        DOMAIN,
+        _issue_id(name),
+        is_fixable=False,
+        severity=ir.IssueSeverity.WARNING,
+        translation_key=ISSUE_UNMET,
+        translation_placeholders={
+            "object_type": name,
+            "items": "\n".join(f"- {item}" for item in plan.unmet),
+        },
+    )
 
 
 def _issue_id(name: str) -> str:

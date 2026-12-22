@@ -128,21 +128,91 @@ async def test_what_an_integration_disabled_stays_disabled(
     assert device(hass).disabled_by is dr.DeviceEntryDisabler.INTEGRATION
 
 
-async def test_missing_devices_and_double_listings_are_reported(
+async def test_missing_claims_and_double_listings_are_reported(
     hass: HomeAssistant, setup_bridge: SetupBridge
 ) -> None:
     ar.async_get(hass).async_create("Dining")
     register(hass)
-    claim_devices(hass, "plants", {"mqtt": {Z: None}})
+    claim_devices(hass, "plants", {"mqtt": {Z: None, "gone": None}})
 
-    await setup_bridge(
-        {"devices": {"items": {"mqtt": {Z: {"area_id": "dining"}, "gone": None}}}}
-    )
+    await setup_bridge({"devices": {"items": {"mqtt": {Z: {"area_id": "dining"}}}}})
 
     reason = report(hass, "devices").translation_placeholders["reason"]
     assert f"mqtt {Z} is listed by the YAML and plants" in reason
-    assert "device mqtt gone: no such device in the device registry" in reason
+    assert (
+        "device mqtt gone (claimed by plants): no such device in the device registry"
+        in reason
+    )
     assert device(hass).area_id is None
+
+
+NEW = "zigbee2mqtt_0xffffb40e00000001"
+BOTH = {
+    "devices": {
+        "items": {"mqtt": {Z: {"area_id": "dining"}, NEW: {"area_id": "dining"}}}
+    }
+}
+
+
+async def test_a_device_not_paired_yet_is_pinned_when_it_appears(
+    hass: HomeAssistant, setup_bridge: SetupBridge, hass_storage: dict[str, Any]
+) -> None:
+    ar.async_get(hass).async_create("Dining")
+    register(hass)
+
+    await setup_bridge(BOTH)
+
+    assert device(hass).area_id == "dining"
+    assert report(hass, "devices") is None
+    assert hass_storage["config_bridge"]["data"]["devices"]["owned"] == [["mqtt", Z]]
+
+    register(hass, NEW)
+    await hass.async_block_till_done()
+
+    assert device(hass, NEW).area_id == "dining"
+    assert hass_storage["config_bridge"]["data"]["devices"]["owned"] == [
+        ["mqtt", Z],
+        ["mqtt", NEW],
+    ]
+
+
+async def test_a_device_that_has_gone_is_reported_until_it_is_back(
+    hass: HomeAssistant, setup_bridge: SetupBridge, hass_storage: dict[str, Any]
+) -> None:
+    ar.async_get(hass).async_create("Dining")
+    register(hass)
+    hass_storage["config_bridge"] = ledger_storage(
+        {"devices": {"owned": [["mqtt", Z], ["mqtt", NEW]]}}
+    )
+
+    await setup_bridge(BOTH)
+
+    assert device(hass).area_id == "dining"
+    issue = report(hass, "devices")
+    assert issue.translation_key == "unmet"
+    assert issue.translation_placeholders["items"] == (
+        f"- device mqtt {NEW}: no longer in the device registry"
+    )
+
+    register(hass, NEW)
+    await hass.async_block_till_done()
+
+    assert device(hass, NEW).area_id == "dining"
+    assert report(hass, "devices") is None
+
+
+async def test_report_only_does_not_pin_a_device_that_appears(
+    hass: HomeAssistant, setup_bridge: SetupBridge
+) -> None:
+    ar.async_get(hass).async_create("Dining")
+    await setup_bridge({"devices": {"report_only": True, **BOTH["devices"]}})
+    assert report(hass, "devices") is None
+
+    register(hass, NEW)
+    await hass.async_block_till_done()
+
+    assert device(hass, NEW).area_id is None
+    assert report(hass, "devices").translation_key == "report"
 
 
 async def test_an_identifier_two_devices_share_is_reported(

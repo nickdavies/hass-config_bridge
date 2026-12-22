@@ -84,6 +84,12 @@ at boot, inside its own error boundary, and ends up in one of three states:
 - **Reported:** nothing was written. A repair issue (Settings → Repairs) gives
   the reason and the exact changes it would have made, with secrets redacted.
 
+An object type can be in sync or applied except for some items it has nothing
+to write to, which don't hold up the rest. If a person should look at them, a
+repair issue lists them. If they are only expected later, they are logged at
+info level. So far only [`devices`](#devices) does this, for devices that
+aren't registered.
+
 Object types run in a fixed order, whatever order the YAML lists them in.
 Those that wait for Home Assistant to start run one after another, so one can
 rely on what an earlier one wrote: `devices` and `entities` on the areas
@@ -388,10 +394,24 @@ listed identifiers are kept in `.storage/config_bridge`. If that file is
 lost, a device no longer listed keeps its pinned values rather than being
 released.
 
+A device the YAML lists doesn't have to be registered, and the others are
+pinned either way:
+
+- **The bridge has never pinned it:** it is waited for, with a line in the log
+  and no repair issue. A device can be listed before it is paired. A mistyped
+  identifier looks the same.
+- **The bridge pinned it before:** it has gone, and a repair issue says so
+  until it is back or no longer listed.
+
+Either kind is pinned as soon as it is registered, without a restart. That is
+a full run of `devices`, so it also puts back anything changed in the UI on
+the other listed devices since the boot.
+
 Devices are reconciled once Home Assistant has started, after `areas`.
 Anything that would make a write fail is checked before anything is written:
 
-- a device that isn't in the device registry
+- a claimed device that isn't in the device registry: the claim comes from the
+  device's own integration, so it should be there
 - an identifier more than one device has (identifiers are only unique
   within a config entry)
 - an area or label that doesn't exist

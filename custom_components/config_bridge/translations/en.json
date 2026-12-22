@@ -3,6 +3,10 @@
     "report": {
       "title": "Config bridge didn't apply {object_type}",
       "description": "{reason}\n\nWhat the YAML asks for, that Home Assistant doesn't have:\n\n{changes}\n\nNothing was written for {object_type}; the bridge's other object types are unaffected. It tries again at every restart, and this issue clears once {object_type} matches the YAML."
+    },
+    "unmet": {
+      "title": "Config bridge left out some {object_type}",
+      "description": "These couldn't be matched to the YAML:\n\n{items}\n\nThe rest of {object_type} matches the YAML. This issue clears once these do too, or are taken out of the YAML."
     }
   },
   "services": {
