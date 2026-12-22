@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from enum import Enum
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -73,6 +73,14 @@ class Kind(ABC):
         Called after a successful apply *and* when already in sync: an
         `owned` area that already matched on the first run is still owned
         from then on. Not called when reporting.
+        """
+
+    def async_watch(self, rerun: Callable[[], None]) -> None:
+        """Subscribe to whatever should reconcile this object type again.
+
+        Called once, before the first run, for a `RunAt.STARTED` Kind.
+        `rerun` schedules another full run and may be called at any time from
+        the event loop. By default an object type runs once per boot.
         """
 
     @classmethod

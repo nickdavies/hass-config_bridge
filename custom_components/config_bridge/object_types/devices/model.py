@@ -22,6 +22,12 @@ the same shape, and the bridge manages only the devices that are listed or
 claimed. One that stops being listed is released: its fields go back to
 their defaults once, and it is left alone from then on. A device's default
 area is none.
+
+A device the YAML lists may not be registered. If the bridge never pinned it,
+it is one that hasn't been paired yet, which is normal: listing a device can
+be what lets it pair. If the bridge did pin it, it has gone, and a person
+should know. Neither holds up the other devices. A claim is made by the
+device's own integration, so one that isn't registered is that integration's bug.
 """
 
 from __future__ import annotations
@@ -32,7 +38,7 @@ from typing import Any, Final
 
 import probatio
 
-from ...lib.claims import claimed_by
+from ...lib.claims import YAML_OWNER, claimed_by
 from ...lib.diff import FieldChange, diff_fields
 from ...lib.validators import (
     ensure_list,
@@ -159,7 +165,13 @@ class DeviceChange:
 class DevicesPlan:
     changes: tuple[DeviceChange, ...]
     problems: tuple[str, ...]
+    gone: tuple[DeviceKey, ...]
+    """Listed by the YAML and pinned before, but no longer registered."""
+    unseen: tuple[DeviceKey, ...]
+    """Listed by the YAML and not registered yet."""
     owned_after: tuple[DeviceKey, ...]
+    """For the ledger. A gone device stays in it, which is what keeps it from
+    passing for an unseen one at the next boot."""
 
 
 def plan_devices(
@@ -172,14 +184,21 @@ def plan_devices(
     identifiers find."""
     changes: list[DeviceChange] = []
     problems: list[str] = []
+    gone: list[DeviceKey] = []
+    unseen: list[DeviceKey] = []
     for key in sorted(desired):
         owner, fields = desired[key]
         device = live.get(key)
         if device is None:
-            problems.append(
-                f"device {describe(key)}{claimed_by(owner)}: no such device in the "
-                "device registry"
-            )
+            if owner != YAML_OWNER:
+                problems.append(
+                    f"device {describe(key)}{claimed_by(owner)}: no such device in "
+                    "the device registry"
+                )
+            elif key in owned:
+                gone.append(key)
+            else:
+                unseen.append(key)
             continue
         if moves := diff_fields(fields, device.fields):
             changes.append(DeviceChange(key, device.registry_id, owner, fields, moves))
@@ -187,8 +206,10 @@ def plan_devices(
         device = live.get(key)
         if device is not None and (moves := diff_fields(DEFAULTS, device.fields)):
             changes.append(DeviceChange(key, device.registry_id, None, DEFAULTS, moves))
-    owned_after = tuple(key for key in sorted(desired) if key in live)
-    return DevicesPlan(tuple(changes), tuple(problems), owned_after)
+    owned_after = tuple(key for key in sorted(desired) if key in live or key in owned)
+    return DevicesPlan(
+        tuple(changes), tuple(problems), tuple(gone), tuple(unseen), owned_after
+    )
 
 
 def missing_references(

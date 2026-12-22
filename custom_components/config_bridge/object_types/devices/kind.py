@@ -4,22 +4,28 @@ Runs once Home Assistant has started, after `areas` and before `entities`:
 every integration has set up by then, so their devices are registered and
 their claims made, and an area the YAML creates on this boot already exists.
 
-Everything that would make a write fail (a device that isn't registered, an
-area or label that doesn't exist, a device listed twice) is checked while
-planning, so nothing is written until all of it is right. Only the fields
-that differ are written: a device its integration or config entry disabled
-stays that way unless an item says otherwise.
+Runs again when a listed device that wasn't registered appears, so a newly
+paired device is pinned without a restart.
+
+Everything that would make a write fail (a claimed device that isn't
+registered, an area or label that doesn't exist, a device listed twice) is
+checked while planning, so nothing is written until all of it is right. Only
+the fields that differ are written: a device its integration or config entry
+disabled stays that way unless an item says otherwise.
 
 State kept in the ledger: `owned`, the identifiers listed when they last
-matched, for releasing. Losing it means a device no longer listed keeps its
-pinned values rather than being released.
+matched, for releasing, and for telling a device that has gone from one not
+paired yet. Losing it means a device no longer listed keeps its pinned values
+rather than being released, and one that had gone is waited for instead of
+reported.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, Final
 
-from homeassistant.core import HomeAssistant
+from homeassistant.core import Event, HomeAssistant, callback
 from homeassistant.helpers import (
     area_registry as ar,
     device_registry as dr,
@@ -74,6 +80,21 @@ def _kwargs(changes: tuple[FieldChange, ...]) -> dict[str, Any]:
 class DevicesKind(Kind):
     run_at = RunAt.STARTED
 
+    _missing: frozenset[DeviceKey] = frozenset()
+    """The listed devices the last plan didn't find."""
+
+    def async_watch(self, rerun: Callable[[], None]) -> None:
+        registry = dr.async_get(self.hass)
+
+        @callback
+        def registry_updated(event: Event[dr.EventDeviceRegistryUpdatedData]) -> None:
+            # Not only `create`: a registered device can gain an identifier.
+            device = registry.async_get(event.data["device_id"])
+            if device is not None and not self._missing.isdisjoint(device.identifiers):
+                rerun()
+
+        self.hass.bus.async_listen(dr.EVENT_DEVICE_REGISTRY_UPDATED, registry_updated)
+
     async def async_plan(self) -> Plan:
         claims = {
             owner: flatten(items)
@@ -88,6 +109,7 @@ class DevicesKind(Kind):
         registry = dr.async_get(self.hass)
         live: dict[DeviceKey, LiveDevice] = {}
         ambiguous: list[str] = []
+        missing: set[DeviceKey] = set()
         for key in sorted(desired.keys() | owned):
             # Identifiers are unique only within a config entry, so two
             # integrations' devices can share one. Pinning either would be a
@@ -96,12 +118,14 @@ class DevicesKind(Kind):
                 case [device]:
                     live[key] = LiveDevice(device.id, _fields(device))
                 case []:
-                    pass
+                    if key in desired:
+                        missing.add(key)
                 case found:
                     ambiguous.append(
                         f"device {describe(key)}: {len(found)} devices have this "
                         "identifier"
                     )
+        self._missing = frozenset(missing)
         devices = plan_devices(desired, live, owned)
         areas = {area.id for area in ar.async_get(self.hass).async_list_areas()}
         labels = {
@@ -118,7 +142,15 @@ class DevicesKind(Kind):
         steps = tuple(
             Step(change.summary, change.changes) for change in devices.changes
         )
-        return Plan(steps=steps, payload=devices)
+        return Plan(
+            steps=steps,
+            unmet=tuple(
+                f"device {describe(key)}: no longer in the device registry"
+                for key in devices.gone
+            ),
+            waiting=tuple(f"device {describe(key)}" for key in devices.unseen),
+            payload=devices,
+        )
 
     async def async_apply(self, plan: Plan) -> None:
         devices: DevicesPlan = plan.payload

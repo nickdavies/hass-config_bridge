@@ -19,3 +19,4 @@ def test_in_sync_means_no_steps_and_not_blocked() -> None:
     assert Plan().in_sync
     assert not Plan(steps=(Step("Do it"),)).in_sync
     assert not Plan(blocked="No.").in_sync
+    assert Plan(unmet=("a",), waiting=("b",)).in_sync
