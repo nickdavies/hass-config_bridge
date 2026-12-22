@@ -14,10 +14,11 @@ an item says otherwise.
 
 State kept in the ledger: `owned`, each listed entity id and its entry's
 registry id, from when they last matched. The registry id is what finds an
-entity renamed in the UI, and the list is what says which entities to
-release. Losing it means an entity renamed in the UI since is reported
-missing rather than renamed back, and one no longer listed keeps its pinned
-values rather than being released.
+entity renamed in the UI (one whose item has a `unique_id` is found by that
+instead), and the list is what says which entities to release. Losing it
+means an entity renamed in the UI since is reported missing rather than
+renamed back, and one no longer listed keeps its pinned values rather than
+being released.
 """
 
 from __future__ import annotations
@@ -41,7 +42,7 @@ from .model import (
     export_item,
     missing_references,
     plan_entities,
-    render,
+    want,
 )
 
 OWNED: Final = "owned"
@@ -70,7 +71,12 @@ def _fields(entry: er.RegistryEntry) -> dict[str, Any]:
 
 def _live(registry: er.EntityRegistry) -> dict[str, LiveEntity]:
     return {
-        entry.entity_id: LiveEntity(entry.id, entry.entity_id, _fields(entry))
+        entry.entity_id: LiveEntity(
+            entry.id,
+            entry.entity_id,
+            (entry.platform, entry.unique_id),
+            _fields(entry),
+        )
         for entry in registry.entities.values()
     }
 
@@ -109,7 +115,7 @@ class EntitiesKind(Kind):
         desired, conflicts = merge_claims(
             self.settings.get("items", {}),
             claims_for(self.hass.data, "entities"),
-            render,
+            want,
         )
         areas = {area.id for area in ar.async_get(self.hass).async_list_areas()}
         labels = {
