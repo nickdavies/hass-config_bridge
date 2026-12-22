@@ -58,5 +58,7 @@ jobs:
       # influxdb and influxdb-client: the `influxdb` Kind imports InfluxDB's
       # config flow for its entry version, and that imports them. Pinned to
       # what InfluxDB's manifest requires in this release.
-      - run: pip install pytest pytest-homeassistant==2026.12.2 tzdata influxdb==5.3.2 influxdb-client==1.50.0
+      # habluetooth: pytest-homeassistant patches its internals but doesn't pin
+      # it. This is the version in Home Assistant's package_constraints.txt.
+      - run: pip install pytest pytest-homeassistant==2026.12.2 habluetooth==7.2.1 tzdata influxdb==5.3.2 influxdb-client==1.50.0
       - run: python -m pytest tests_integration/ -v -c tests_integration/pytest.ini

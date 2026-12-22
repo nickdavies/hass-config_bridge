@@ -650,7 +650,7 @@ pytest and probatio. The integration tests need Python
 deploys, and a checkout of the Donetick integration at the commit CI pins.
 
 ```sh
-pip install pytest probatio==0.13.0 pytest-homeassistant==2026.12.2 tzdata influxdb==5.3.2 influxdb-client==1.50.0 ruff==0.16.8
+pip install pytest probatio==0.13.0 pytest-homeassistant==2026.12.2 habluetooth==7.2.1 tzdata influxdb==5.3.2 influxdb-client==1.50.0 ruff==0.16.8
 git clone https://github.com/donetick/donetick-hass-integration
 git -C donetick-hass-integration checkout 60c0a9d697aee4e31aa54ce1351d793327bd5925
 python -m pytest tests/ -c tests/pytest.ini
